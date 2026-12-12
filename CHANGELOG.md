@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0
+
+- Strip leading YAML frontmatter from copied Markdown pages.
+
 ## 0.23.0
 
 - Show optional argument defaults in method headings.
