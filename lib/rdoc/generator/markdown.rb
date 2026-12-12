@@ -3,7 +3,6 @@
 require "erb"
 require "nokogiri"
 require "csv"
-require "fileutils"
 
 # Generates Markdown output and a CSV search index from an RDoc store.
 class RDoc::Generator::Markdown
@@ -67,6 +66,29 @@ class RDoc::Generator::Markdown
     debug("Generate index file in #{output_dir}")
     emit_csv_index
   end
+
+  # Strips leading YAML frontmatter from raw Markdown pages.
+  #
+  # @param content [String] Raw Markdown content.
+  # @return [String] Markdown without leading YAML frontmatter.
+  def self.strip_yaml_frontmatter(content)
+    first_line, *remaining = content.lines
+    return content unless first_line&.rstrip == "---"
+
+    closing_index = remaining.index { |line| line.rstrip == "---" }
+    return content unless closing_index && yaml_frontmatter?(remaining.first(closing_index))
+
+    remaining.drop(closing_index + 1).drop_while { |line| line.match?(/\A\s+\z/) }.join
+  end
+
+  # Reports whether lines form a valid YAML frontmatter block.
+  #
+  # @param lines [Array<String>] Lines between frontmatter delimiters.
+  # @return [Boolean]
+  def self.yaml_frontmatter?(lines)
+    lines.first&.match?(/\A[^\s:]+:/) && lines.all? { |line| line.match?(/\A(?:[^\s:]+:|\s)/) }
+  end
+  private_class_method :yaml_frontmatter?
 
   private
 
@@ -141,7 +163,9 @@ class RDoc::Generator::Markdown
       out_file = Pathname.new("#{output_dir}/#{output_path}")
       out_file.dirname.mkpath
 
-      next FileUtils.cp(File.expand_path(page.absolute_name, source_dir), out_file) if page.relative_name.match?(/\.(?:md|markdown)\z/i)
+      if page.relative_name.match?(/\.(?:md|markdown)\z/i)
+        next File.binwrite(out_file, self.class.strip_yaml_frontmatter(File.binread(File.expand_path(page.absolute_name, source_dir))))
+      end
 
       content = describe(page)
       File.write(out_file, finalize_markdown(content, current_output_path: output_path))

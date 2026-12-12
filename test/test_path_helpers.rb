@@ -7,6 +7,8 @@ require "rdoc/markdown"
 
 class TestPathHelpers < Minitest::Test
   cover "RDoc::Generator::Markdown#emit_pagefiles"
+  cover "RDoc::Generator::Markdown.strip_yaml_frontmatter"
+  cover "RDoc::Generator::Markdown.yaml_frontmatter?"
   cover "RDoc::Generator::Markdown#initialize"
   cover "RDoc::Generator::Markdown::Paths*"
 
@@ -88,6 +90,39 @@ class TestPathHelpers < Minitest::Test
     assert_includes index_entries(dir), ["docs/README.MD", "File", "docs/README.MD"]
     assert_includes index_entries(dir), ["docs/guides/README.MD", "File", "docs/guides/README.MD"]
     assert_includes index_entries(dir), ["docs/cache.html.md", "File", "docs/cache.html.md"]
+  end
+
+  def test_generator_strips_leading_yaml_frontmatter_from_markdown_pages
+    fixtures = {
+      "docs/frontmatter.md" => "--- \nlabel: series_nav\n\nicon: code\nredirect_from:\n  - /old/\n--- \n \n# Series Nav\nBody.\n",
+      "docs/tight.md" => "---\na: 1\n---\n# Tight\n",
+      "docs/eof.md" => "---\na: 1\n---",
+      "docs/empty.md" => "",
+      "docs/empty_frontmatter.md" => "---\n---\n# Keep\n",
+      "docs/indented_open.md" => "  ---\ntitle: Indented\n---\n# Keep\n",
+      "docs/indented_close.md" => "---\ntitle: Indented Close\n  ---\n# Keep\n",
+      "docs/indented_first.md" => "---\n  title: Indented\n---\n# Keep\n",
+      "docs/leading_blank.md" => "---\n \nkey: value\n---\n# Keep\n",
+      "docs/no_key.md" => "---\nplain text\n---\n# Keep\nkey: later\n---\n",
+      "docs/prose_colon.md" => "---\nNote about usage: keep\n---\n# Keep\n",
+      "docs/unclosed_before_hr.md" => "---\ntitle: Unclosed\n# Real Heading\n---\nAfter\n",
+      "docs/leading_colon.md" => "---\n:leading\n---\n# Keep\n",
+      "docs/unclosed.md" => "---\ntitle: Unclosed\n# Keep\n"
+    }
+    _workspace, root = project_fixture("frontmatter-markdown-pages", **fixtures)
+
+    dir = Dir.chdir(root) { generate_docs(files: fixtures.keys, title: "frontmatter", root: ".") }
+
+    assert_equal "# Series Nav\nBody.\n", File.binread(File.join(dir, "docs/frontmatter.md"))
+    assert_equal "# Tight\n", File.binread(File.join(dir, "docs/tight.md"))
+    assert_equal "", File.binread(File.join(dir, "docs/eof.md"))
+    %w[
+      empty empty_frontmatter indented_open indented_close indented_first
+      leading_blank no_key prose_colon unclosed_before_hr leading_colon unclosed
+    ].each do |name|
+      path = "docs/#{name}.md"
+      assert_equal fixtures.fetch(path), File.binread(File.join(dir, path)), path
+    end
   end
 
   def test_page_output_path_strips_root_basename_prefix_from_page_paths
